@@ -70,6 +70,7 @@
   .titles p{margin:0;font-size:12px;color:var(--muted);display:flex;align-items:center;gap:5px}
   .dot{width:6px;height:6px;border-radius:50%;background:#22c55e;display:inline-block;transition:background .3s}
   .dot.wait{background:#f59e0b}
+  .dot.fail{background:#e5484d}
   .dot.off{background:#ef4444}
   .icon-btn{
     width:44px;height:44px;border-radius:12px;border:1px solid var(--line);
@@ -233,6 +234,9 @@
   .fact-src{display:block;margin-top:4px;font-size:11.5px;line-height:1.4;color:var(--muted);font-style:normal}
   .facts li span{flex:1;min-width:0}
   .fact-del{border:0;background:transparent;color:var(--muted);font-size:15px;padding:4px 6px;cursor:pointer;flex:0 0 auto}
+  .src-box{margin-top:8px;padding-top:7px;border-top:1px solid var(--line);font-size:12.5px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+  .src-lbl{color:var(--muted)}
+  .src-link{color:var(--accent);text-decoration:none;background:var(--surface-2);border-radius:8px;padding:2px 8px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .msg-tools{display:flex;gap:6px;margin-top:2px;padding-inline-start:4px;align-items:flex-start}
   .msg-tools .copy-btn{align-self:flex-start;height:auto}
   #mic{
@@ -710,6 +714,22 @@
       b.appendChild(cap);
     }
     if (m.game && m.game.html) b.appendChild(gameCard(m.game));
+    if (m.sources && m.sources.length){
+      var srcBox = el('div', 'src-box');
+      var lbl = el('div', 'src-lbl');
+      lbl.textContent = 'المصادر:';
+      srcBox.appendChild(lbl);
+      m.sources.slice(0, 4).forEach(function (sc) {
+        var a = document.createElement('a');
+        a.href = String(sc.uri || '#');
+        a.target = '_blank';
+        a.rel = 'noopener';
+        a.className = 'src-link';
+        a.textContent = String(sc.title || sc.uri || 'مصدر').slice(0, 60);
+        srcBox.appendChild(a);
+      });
+      b.appendChild(srcBox);
+    }
     row.appendChild(b);
     if (isError && m.retryText){
       var rtools = el('div', 'msg-tools');
@@ -880,8 +900,10 @@
     var d = document.getElementById('dot');
     var t = document.getElementById('status');
     if (!d || !t) return;
-    d.className = 'dot' + (state === 'ok' ? '' : (state === 'off' ? ' off' : ' wait'));
-    t.textContent = state === 'ok' ? 'متصل' : (state === 'off' ? 'مش متصل' : 'بيدور على الاتصال…');
+    d.className = 'dot' + (state === 'ok' ? '' : (state === 'off' ? ' off' : (state === 'fail' ? ' fail' : ' wait')));
+    t.textContent = state === 'ok' ? 'متصل'
+      : (state === 'off' ? 'مش متصل'
+      : (state === 'fail' ? 'آخر رسالة فشلت' : 'بيدور على الاتصال…'));
   }
 
   function setBusy(v){
@@ -964,32 +986,19 @@
     var myId = ++reqSeq;
     var chatId = activeId;
     if (activeTimer){ clearTimeout(activeTimer); }
-    var arm = function(stage){
-      return setTimeout(function(){
-        if (myId !== reqSeq) return;
-        activeTimer = null;
-        if (stage === 0){ activeTimer = arm(1); return; }
-        if (stage === 1){
-          // still waiting: say so honestly, keep the request alive so a late answer lands
-          if (!lateNote || msgs.indexOf(lateNote) === -1){
-            lateNote = note('الرد بيتأخر شوية. الرسالة وصلت وبقت عندي، مش محتاج تعيد كتابتها — هستنى وأجيبلك الرد أول ما يوصل.', true);
-            persist();
-            render();
-          }
-          activeTimer = arm(2);
-          return;
-        }
-        // final stage: stop the clock but never claim the message was not sent
-        hideTyping();
-        setBusy(false);
-        if (lateNote && msgs.indexOf(lateNote) > -1){
-          lateNote.text = 'الرد واخد وقت أطول من المعتاد. الرسالة وصلت ومحفوظة، ولو الرد مجاش خالص ابعتلي "كمّل" وأنا أرد عليك من غير ما تعيد كتابة حاجة.';
-          persist();
-          render();
-        }
-      }, 45000);
-    };
-    activeTimer = arm(0);
+    // مهلة 20 ثانية: لو الرد مجاش بنسيب الانتظار ونعرض «جرّب تاني» بدل ما يفضل معلق
+    activeTimer = setTimeout(function(){
+      if (myId !== reqSeq) return;
+      activeTimer = null;
+      reqSeq++;                    // أي رد متأخر بعد كده بيتجاهل
+      hideTyping();
+      setBusy(false);
+      setStatus('fail');
+      markLastUserFailed();
+      note('الرد اتأخر أكتر من 20 ثانية، فمش هستنى أكتر. لو لسه عايز الرد على الرسالة دي اضغط «جرّب تاني».', false, text);
+      persist();
+      render();
+    }, 20000);
     google.script.run
       .withSuccessHandler(function(res){
         if (myId !== reqSeq) return;
@@ -1003,6 +1012,7 @@
           if (activeId !== chatId){
             var mElse = { role:'ai', text:res.reply };
             if (res.game && res.game.html) mElse.game = { title: res.game.title, html: res.game.html };
+            if (res.sources && res.sources.length) mElse.sources = res.sources;
             appendToChat(chatId, mElse);
             return;
           }
@@ -1018,12 +1028,14 @@
             return;
           }
           if (res.game && res.game.html) m.game = { title: res.game.title, html: res.game.html };
+          if (res.sources && res.sources.length) m.sources = res.sources;
           msgs.push(m);
         } else {
           var fr = (res && res.friendly) || 'حصلت مشكلة. جرّب تاني.';
           var raw = String((res && res.error) || '') + ' ' + fr;
           var limited = /429|RESOURCE_EXHAUSTED|الاستخدام/.test(raw);
           if (limited && attempt < 3){ queueRetry(text, attempt, fr); return; }
+          setStatus('fail');
           markLastUserFailed();
           note(fr, false, text);
         }
