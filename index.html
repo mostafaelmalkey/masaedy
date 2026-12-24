@@ -252,6 +252,7 @@
   .game-head b{flex:1;font-size:13.5px;min-width:90px}
   .game-btn{border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:9px;padding:5px 10px;font-family:inherit;font-size:12.5px;cursor:pointer}
   .game-btn:active{transform:scale(.96)}
+  .game-btn.wide{width:100%;margin-bottom:8px;padding:11px;font-size:13.5px;text-align:center}
   .game-frame{width:100%;height:360px;border:0;display:block;background:#0b0d12}
   .fs{position:fixed;inset:0;background:#0b0d12;z-index:60;display:none;flex-direction:column}
   .fs.open{display:flex}
@@ -312,6 +313,9 @@
   <h3>المحادثات</h3>
   <p class="sub">كل محادثة لوحدها. الذاكرة واحدة في كل الحالات.</p>
   <ul class="facts" id="chat-list"></ul>
+  <button class="game-btn wide" id="btn-export">نزّل نسخة من محادثاتي</button>
+  <button class="game-btn wide" id="btn-import">رجّع نسخة من ملف</button>
+  <input type="file" id="import-file" accept=".json,application/json" style="display:none">
   <button class="danger" id="btn-new-chat">محادثة جديدة</button>
   <p class="foot">شغال على Gemini</p>
 </div>
@@ -369,7 +373,10 @@
 </script>
 <script>
 (function(){
-  var LS_MSGS = 'asst.v1.messages';
+  // مفاتيح باسم التطبيق ده لوحده + رقم إصدار، عشان ميتلخبطش مع أي تطبيق تاني على نفس الدومين
+  var NS = 'masaedy.v1.';
+  var OLD = { chats: 'asst.v2.chats', active: 'asst.active', token: 'asst.token', msgs: 'asst.v1.messages' };
+  var LS_MSGS = OLD.msgs;
   var stream = document.getElementById('stream');
   var chat = document.getElementById('chat');
   var input = document.getElementById('input');
@@ -387,14 +394,17 @@
   // توكن لكل جهاز: الذاكرة على السيرفر مربوطة بيه، فمحدش يشوف ذاكرة حد
   function deviceToken(){
     var t = null;
-    try { t = localStorage.getItem('asst.token'); } catch(e){}
+    try { t = localStorage.getItem(NS + 'token'); } catch(e){}
+    if (!t || t.length < 16){
+      try { var oldT = localStorage.getItem(OLD.token); if (oldT && oldT.length >= 16) t = oldT; } catch(e){}
+    }
     if (!t || t.length < 16){
       var a = new Uint8Array(16);
       try { (window.crypto || window.msCrypto).getRandomValues(a); } catch(e){}
       var s2 = '';
       for (var i = 0; i < a.length; i++) s2 += ('0' + a[i].toString(16)).slice(-2);
       t = s2;
-      try { localStorage.setItem('asst.token', t); } catch(e){}
+      try { localStorage.setItem(NS + 'token', t); } catch(e){}
     }
     return t;
   }
@@ -403,17 +413,42 @@
   var activeTimer = null;
   var lateNote = null;
 
-  var LS_CHATS = 'asst.v2.chats';
+  var LS_CHATS = NS + 'chats';
   var chats = [];
   var activeId = null;
 
   function newId(){ return 'c' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36); }
 
+  var storageNote = '';
+
   function loadChats(){
-    try {
-      var raw = JSON.parse(localStorage.getItem(LS_CHATS) || 'null');
-      if (Array.isArray(raw)) chats = raw.filter(function(c){ return c && c.id && Array.isArray(c.msgs); });
-    } catch(e){ chats = []; }
+    var rawText = null;
+    try { rawText = localStorage.getItem(LS_CHATS); } catch(e){}
+    // ترحيل من المفاتيح القديمة (asst.*) لو لسه موجودة
+    if (rawText === null){
+      try {
+        var oldRaw = localStorage.getItem(OLD.chats);
+        if (oldRaw !== null){
+          rawText = oldRaw;
+          try { localStorage.setItem(LS_CHATS, oldRaw); } catch(e){}
+        }
+      } catch(e){}
+    }
+    if (rawText !== null){
+      try {
+        var raw = JSON.parse(rawText);
+        if (Array.isArray(raw)) chats = raw.filter(function(c){ return c && c.id && Array.isArray(c.msgs); });
+      } catch(e){
+        try { localStorage.setItem(NS + 'chats.bad', String(rawText).slice(0, 300000)); } catch(e){}
+        chats = [];
+        storageNote = 'المحادثات اللي كانت على الجهاز كانت بايظة ومقدرتش أقراها، فعملتلك محادثة جديدة. النسخة القديمة سايبها محفوظة على الجهاز باسم ' + NS + 'chats.bad';
+      }
+    }
+    if (!chats.length && !storageNote){
+      var seenBefore = null;
+      try { seenBefore = localStorage.getItem(NS + 'seen'); } catch(e){}
+      if (seenBefore) storageNote = 'مفيش محادثات محفوظة على الجهاز دلوقتي. يبان إن حد مسح بيانات الموقع من المتصفح، والتاريخ اللي كان هنا اتمسح. لو عندك نسخة محفوظة استرجعها من «المحادثات ← رجّع نسخة من ملف».';
+    }
     if (!chats.length){
       var legacy = [];
       try { legacy = JSON.parse(localStorage.getItem(LS_MSGS) || '[]'); } catch(e){ legacy = []; }
@@ -428,7 +463,7 @@
       });
     });
     var savedActive = null;
-    try { savedActive = localStorage.getItem('asst.active'); } catch(e){}
+    try { savedActive = localStorage.getItem(NS + 'active'); } catch(e){}
     activeId = (savedActive && chats.some(function(c){ return c.id === savedActive; })) ? savedActive : chats[chats.length - 1].id;
     var cur = chats.filter(function(c){ return c.id === activeId; })[0];
     msgs = cur ? cur.msgs.slice() : [];
@@ -480,6 +515,7 @@
       rec.at = Date.now();
       msgs = rec.msgs.slice();
       localStorage.setItem(LS_CHATS, JSON.stringify(chats.slice(-20)));
+      try { localStorage.setItem(NS + 'seen', '1'); } catch(e){}
       localStorage.setItem('asst.active', activeId);
     } catch(e){}
   }
@@ -499,6 +535,7 @@
         });
       }
       localStorage.setItem(LS_CHATS, JSON.stringify(chats.slice(-20)));
+      try { localStorage.setItem(NS + 'seen', '1'); } catch(e){}
     } catch(e){}
   }
 
@@ -507,7 +544,7 @@
     activeId = id;
     var rec = chats.filter(function(c){ return c.id === id; })[0];
     msgs = rec ? rec.msgs.slice() : [];
-    try { localStorage.setItem('asst.active', activeId); } catch(e){}
+    try { localStorage.setItem(NS + 'active', activeId); } catch(e){}
     render();
     closeChats();
   }
@@ -1111,6 +1148,57 @@
   chatsBg.onclick = closeChats;
   document.getElementById('btn-new-chat').onclick = startChat;
 
+  function exportChats(){
+    persist();
+    var payload = { app: 'masaedy', v: 1, at: new Date().toISOString(), chats: chats };
+    var blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    var d = new Date();
+    a.download = 'masaedy-chats-' + d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2) + '.json';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function(){ try { URL.revokeObjectURL(a.href); } catch(e){} if (a.parentNode) a.parentNode.removeChild(a); }, 2000);
+    closeChats();
+    note('نزّلت نسخة من محادثاتك كملف على جهازك. خليها معاك: لو المتصفح مسح بيانات الموقع ترجّعها من «رجّع نسخة من ملف».', true);
+  }
+
+  function importChats(e){
+    var f = e.target.files && e.target.files[0];
+    if (!f) return;
+    var r = new FileReader();
+    r.onload = function(){
+      var ok = false, added = 0;
+      try {
+        var data = JSON.parse(String(r.result || '{}'));
+        var incoming = Array.isArray(data) ? data : (Array.isArray(data.chats) ? data.chats : null);
+        if (incoming){
+          incoming.forEach(function(c){
+            if (!c || !c.id || !Array.isArray(c.msgs)) return;
+            var exist = chats.filter(function(x){ return x.id === c.id; })[0];
+            if (exist){ exist.msgs = mergeMsgs(exist.msgs, c.msgs); exist.at = Math.max(exist.at || 0, c.at || 0); }
+            else { chats.push(c); added++; }
+          });
+          ok = true;
+        }
+      } catch(err){ ok = false; }
+      e.target.value = '';
+      if (ok){
+        persist();
+        renderChats();
+        closeChats();
+        note('رجّعت النسخة: ' + added + ' محادثة جديدة اتضافت، والباقي كان موجود أصلاً.', true);
+      } else {
+        note('الملف ده مش نسخة محادثات من مساعدي. جرّب ملف تاني.', true);
+      }
+    };
+    r.readAsText(f);
+  }
+
+  document.getElementById('btn-export').onclick = exportChats;
+  document.getElementById('btn-import').onclick = function(){ document.getElementById('import-file').click(); };
+  document.getElementById('import-file').onchange = importChats;
+
   function openSheet(){
     renderFacts();
     sheet.classList.add('open');
@@ -1250,6 +1338,14 @@
   render();
   initJump();
   scrollBottom();
+  if (storageNote){
+    var shownNotice = null;
+    try { shownNotice = localStorage.getItem(NS + 'notice'); } catch(e){}
+    if (shownNotice !== storageNote.slice(0, 60)){
+      note(storageNote, true);
+      try { localStorage.setItem(NS + 'notice', storageNote.slice(0, 60)); } catch(e){}
+    }
+  }
   if (!msgs.length) input.focus();
 
   google.script.run.withSuccessHandler(function(res){
