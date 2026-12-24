@@ -103,6 +103,7 @@
   }
   .empty h2{margin:0 0 6px;font-size:19px;color:var(--text);font-weight:700}
   .empty p{margin:0;font-size:14px;line-height:1.7}
+  .empty .hint{margin-top:14px;font-size:13px;color:var(--muted);line-height:1.7;max-width:320px;margin-inline:auto}
   .chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:18px}
   .chip{
     border:1px solid var(--line);background:var(--surface);color:var(--text);
@@ -110,11 +111,11 @@
   }
   .chip:active{background:var(--accent-soft)}
 
-  .msg{display:flex;margin:7px 0}
-  .msg.me{justify-content:flex-end}
-  .msg.ai{justify-content:flex-start}
+  .msg{display:flex;flex-direction:column;margin:7px 0;min-width:0}
+  .msg.me{align-items:flex-end}
+  .msg.ai{align-items:flex-start}
   .bubble{
-    max-width:84%;
+    max-width:88%;
     padding:10px 14px;
     border-radius:18px;
     white-space:pre-wrap;
@@ -204,9 +205,16 @@
     transition:transform .26s cubic-bezier(.2,.8,.2,1);
     max-height:78dvh;overflow-y:auto;
   }
+  @media (min-width:620px){
+    .sheet{max-width:560px;margin:0 auto;border-radius:22px 22px 0 0}
+  }
   .sheet.open{transform:translateY(0)}
+  #boot{position:fixed;inset:0;background:#f6f6f8;display:flex;align-items:center;justify-content:center;z-index:99}
+  #boot .boot-dot{width:34px;height:34px;border-radius:12px;background:#5b4df0;opacity:.85;animation:bootpulse 1s ease-in-out infinite}
+  @keyframes bootpulse{0%,100%{transform:scale(.86);opacity:.5}50%{transform:scale(1);opacity:.95}}
   .handle{width:38px;height:4px;border-radius:2px;background:var(--line);margin:6px auto 14px}
   .sheet h3{margin:0 0 4px;font-size:16px}
+  .sheet-x{position:absolute;top:14px;inset-inline-start:14px;width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:var(--surface-2);color:var(--text);font-size:14px;line-height:1;cursor:pointer;font-family:inherit}
   .sheet .sub{margin:0 0 14px;font-size:13px;color:var(--muted)}
   .facts{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
   .facts li{
@@ -261,7 +269,9 @@
   .fs-close{position:absolute;top:calc(8px + env(safe-area-inset-top));left:10px;z-index:2;width:40px;height:40px;border-radius:50%;border:0;background:rgba(255,255,255,.94);color:#111;font-size:19px;cursor:pointer;line-height:1}
 </style>
 <link rel="manifest" href="./manifest.json"><link rel="icon" type="image/svg+xml" href="./icon.svg"><link rel="apple-touch-icon" href="./icon.svg"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"></head>
-<body>
+<body style="background:#f6f6f8">
+
+<div id="boot" aria-hidden="true"><div class="boot-dot"></div></div>
 
 <header>
   <div class="brand">
@@ -301,6 +311,7 @@
 <div class="sheet-bg" id="sheet-bg"></div>
 <div class="sheet" id="sheet">
   <div class="handle"></div>
+  <button class="sheet-x" id="sheet-x" type="button" aria-label="قفل">✕</button>
   <h3>اللي فاكره عنك</h3>
   <p class="sub">الحاجات دي محفوظة على السيرفر، فبتفضل موجودة حتى لو قفلت الصفحة.</p>
   <ul class="facts" id="facts"></ul>
@@ -311,6 +322,7 @@
 <div class="sheet-bg" id="chats-bg"></div>
 <div class="sheet" id="chats-sheet">
   <div class="handle"></div>
+  <button class="sheet-x" id="chats-x" type="button" aria-label="قفل">✕</button>
   <h3>المحادثات</h3>
   <p class="sub">كل محادثة لوحدها. الذاكرة واحدة في كل الحالات.</p>
   <ul class="facts" id="chat-list"></ul>
@@ -519,7 +531,7 @@
       msgs = rec.msgs.slice();
       localStorage.setItem(LS_CHATS, JSON.stringify(chats.slice(-20)));
       try { localStorage.setItem(NS + 'seen', '1'); } catch(e){}
-      localStorage.setItem('asst.active', activeId);
+      localStorage.setItem(NS + 'active', activeId);
     } catch(e){}
   }
 
@@ -788,8 +800,9 @@
   function renderEmpty(){
     var e = el('div', 'empty');
     e.innerHTML = '<div class="big">' + SPARKLE + '</div>' +
-      '<h2>إزيك يا مصطفى 👋</h2>' +
-      '<p>أنا مساعدك الشخصي. اسألني أي حاجة، أو قولي حاجة عن نفسك وأنا هفتكرها.</p>';
+      '<h2>إزيك 👋</h2>' +
+      '<p>أنا مساعدك الشخصي. اسألني أي حاجة، أو قولي حاجة عن نفسك وأنا هفتكرها.</p>' +
+      '<p class="hint">جوه التطبيق كمان: 🧠 ذاكرة بتفتكر اللي تقوله، 🎮 ألعاب بتتولد لك على طول، ومايك تكتب بيه بصوتك.</p>';
     var chips = el('div','chips');
     ['نظّم يومي', 'أفكار لمشروع جديد', 'اكتبلي رسالة', 'فاتحني في حاجة'].forEach(function(t){
       var c = el('button','chip');
@@ -932,7 +945,7 @@
     if ('speechSynthesis' in window) { try { window.speechSynthesis.cancel(); } catch(e){} }
     var text = input.value.trim();
     if (!text) return;
-    if (busy){ note('استنى الرد الأول يا مصطفى، لسه بيرد.', true); return; }
+    if (busy){ note('استنى الرد الأول، لسه بيرد.', true); return; }
     if (text.length > 20000){
       note('الرسالة دي طويلة أوي (' + text.length + ' حرف) وأقصى حاجة ' + 20000 + ' حرف. قصّرها شوية أو ابعتها على جزئين. الرسالة لسه في مكانها ومفيش حاجة اتبعتت.', false);
       return;
@@ -1057,11 +1070,17 @@
     }).filter(function(x){ return x.t; });
   }
 
+  var memoryError = false;
+
   function renderFacts(){
     factsEl.innerHTML = '';
+    var fbtn = document.getElementById('btn-forget');
+    if (fbtn) fbtn.disabled = !memory.length;
     if (!memory.length){
       var li = el('li','none');
-      li.textContent = 'لسه مش فاكر حاجة. قولي حاجة عن نفسك في الشات وأنا هحفظها.';
+      li.textContent = memoryError
+        ? 'مش قادر أوصل للسيرفر دلوقتي، فمش عارف فيه حاجات محفوظة ولا لأ. جرّب تقفل الصفحة وتفتحها تاني.'
+        : 'لسه مش فاكر حاجة. قولي حاجة عن نفسك في الشات وأنا هحفظها.';
       factsEl.appendChild(li);
       return;
     }
@@ -1098,6 +1117,7 @@
 
   function closeChats(){
     chatsSheet.classList.remove('open');
+    chatsSheet.setAttribute('aria-hidden', 'true');
     chatsBg.classList.remove('open');
   }
 
@@ -1116,6 +1136,7 @@
       del.setAttribute('aria-label', 'امسح المحادثة دي');
       del.textContent = '✕';
       del.onclick = function(){
+        if (!confirm('أمسح المحادثة دي؟ مش هترجع تاني.')) return;
         chats = chats.filter(function(x){ return x.id !== c.id; });
         if (!chats.length) chats = [{ id: newId(), msgs: [], at: Date.now() }];
         if (c.id === activeId){
@@ -1153,7 +1174,7 @@
 
   function exportChats(){
     persist();
-    var payload = { app: 'masaedy', v: 1, at: new Date().toISOString(), chats: chats };
+    var payload = { app: 'masaedy', v: 1, at: new Date().toISOString(), token: TOKEN, facts: memory, chats: chats };
     var blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -1190,7 +1211,12 @@
         persist();
         renderChats();
         closeChats();
-        note('رجّعت النسخة: ' + added + ' محادثة جديدة اتضافت، والباقي كان موجود أصلاً.', true);
+        var msg2 = 'رجّعت النسخة: ' + added + ' محادثة جديدة اتضافت، والباقي كان موجود أصلاً.';
+        if (data && data.token && data.token !== TOKEN){
+          try { localStorage.setItem(NS + 'token', String(data.token)); } catch(e){}
+          msg2 += ' وكمان رجّعت ذاكرة الجهاز اللي في الملف: اقفل الصفحة وافتحها تاني عشان تظهر.';
+        }
+        note(msg2, true);
       } else {
         note('الملف ده مش نسخة محادثات من مساعدي. جرّب ملف تاني.', true);
       }
@@ -1205,10 +1231,14 @@
   function openSheet(){
     renderFacts();
     sheet.classList.add('open');
+    sheet.setAttribute('aria-hidden', 'false');
     sheetBg.classList.add('open');
   }
+  document.getElementById('sheet-x').onclick = function(){ closeSheet(); };
+  document.getElementById('chats-x').onclick = function(){ closeChats(); };
   function closeSheet(){
     sheet.classList.remove('open');
+    sheet.setAttribute('aria-hidden', 'true');
     sheetBg.classList.remove('open');
   }
 
@@ -1252,10 +1282,7 @@
     newArmed = false;
     btn.classList.remove('armed');
     btn.setAttribute('aria-label', 'محادثة جديدة');
-    msgs = [];
-    persist();
-    render();
-    input.focus();
+    startChat();
   };
 
   document.getElementById('btn-forget').onclick = function(){
@@ -1341,6 +1368,8 @@
   render();
   initJump();
   scrollBottom();
+  var bootEl = document.getElementById('boot');
+  if (bootEl && bootEl.parentNode) bootEl.parentNode.removeChild(bootEl);
   if (storageNote){
     var shownNotice = null;
     try { shownNotice = localStorage.getItem(NS + 'notice'); } catch(e){}
@@ -1357,6 +1386,8 @@
     setStatus('ok');
   }).withFailureHandler(function(){
     setStatus('off');
+    memoryError = true;
+    renderFacts();
   }).getMemory(TOKEN);
 })();
 </script>
