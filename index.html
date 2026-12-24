@@ -352,16 +352,17 @@
     s.onerror = function(){ if (!settled) bad(new Error('jsonp')); };
     document.body.appendChild(s);
   }
-  function runner(){
-    var okH = null, failH = null;
+  // كل نداء بياخد معالجاته: withSuccessHandler بيرجّع كائن جديد، فمفيش
+  // معالج مشترك بين getMemory و ask (ده اللي كان بيخلي أول رسالة تفشل غلط)
+  function make(okH, failH){
     var api = {
-      withSuccessHandler: function(h){ okH = h; return api; },
-      withFailureHandler: function(f){ failH = f; return api; }
+      withSuccessHandler: function(h){ return make(h, failH); },
+      withFailureHandler: function(f){ return make(okH, f); }
     };
     function call(fn, payload){
-      post(fn, payload, function(d){ if (okH) okH(d); }, function(){
-        jsonp(fn, payload, function(d){ if (okH) okH(d); }, function(e){ if (failH) failH(e); });
-      });
+      var ok = function(d){ if (okH) okH(d); };
+      var bad = function(e){ if (failH) failH(e); };
+      post(fn, payload, ok, function(){ jsonp(fn, payload, ok, bad); });
     }
     api.ask = function(p){ call('ask', p || {}); };
     api.getMemory = function(t){ call('getMemory', { token: t || '' }); };
@@ -369,7 +370,7 @@
     api.deleteFact = function(t, i){ call('deleteFact', { token: t || '', idx: i }); };
     return api;
   }
-  window.google = { script: { run: runner() } };
+  window.google = { script: { run: make(null, null) } };
 })();
 </script>
 <script>
