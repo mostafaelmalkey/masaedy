@@ -147,6 +147,7 @@
   }
 
   .typing{display:flex;gap:4px;padding:14px 16px;align-items:center}
+  .wait-sec{font-size:12px;opacity:.6;margin:0 6px;min-width:52px}
   .cancel-wait{margin-inline-start:10px;border:1px solid var(--line);background:var(--surface-2);color:var(--muted);
     border-radius:999px;padding:3px 10px;font-family:inherit;font-size:12px;cursor:pointer}
   .typing i{
@@ -223,7 +224,8 @@
   .fact-src{display:block;margin-top:4px;font-size:11.5px;line-height:1.4;color:var(--muted);font-style:normal}
   .facts li span{flex:1;min-width:0}
   .fact-del{border:0;background:transparent;color:var(--muted);font-size:15px;padding:4px 6px;cursor:pointer;flex:0 0 auto}
-  .msg-tools{display:flex;gap:6px;margin-top:2px;padding-inline-start:4px}
+  .msg-tools{display:flex;gap:6px;margin-top:2px;padding-inline-start:4px;align-items:flex-start}
+  .msg-tools .copy-btn{align-self:flex-start;height:auto}
   #mic{
     flex:0 0 auto;width:46px;height:46px;border-radius:50%;
     background:transparent;border:1px solid var(--line);color:var(--text);
@@ -250,7 +252,7 @@
   .game-head b{flex:1;font-size:13.5px;min-width:90px}
   .game-btn{border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:9px;padding:5px 10px;font-family:inherit;font-size:12.5px;cursor:pointer}
   .game-btn:active{transform:scale(.96)}
-  .game-frame{width:100%;height:340px;border:0;display:block;background:#fff}
+  .game-frame{width:100%;height:360px;border:0;display:block;background:#0b0d12}
   .fs{position:fixed;inset:0;background:#0b0d12;z-index:60;display:none;flex-direction:column}
   .fs.open{display:flex}
   .fs iframe{flex:1;border:0;width:100%;background:#fff}
@@ -399,6 +401,7 @@
   var TOKEN = deviceToken();
   var reqSeq = 0;
   var activeTimer = null;
+  var lateNote = null;
 
   var LS_CHATS = 'asst.v2.chats';
   var chats = [];
@@ -572,11 +575,29 @@
     return e;
   }
 
+  function wrapGame(html){
+    var safe = String(html || '');
+    var patch = '<style>html,body{margin:0;padding:0;min-height:100%;background:#0b0d12;color:#fff;overflow:hidden}'
+      + 'canvas{display:block;max-width:100%}</style>'
+      + '<script>(function(){function fit(){try{var c=document.querySelector("canvas");if(!c)return;'
+      + 'var w=Math.max(window.innerWidth||320,320),h=Math.max(window.innerHeight||240,240);'
+      + 'if(!c.width||c.width<50){c.width=w;c.height=h;}'
+      + 'if(!c.style.width){c.style.width="100%";}if(!c.style.height){c.style.height="100%";}'
+      + 'if(typeof window.onresize==="function"){window.onresize();}}catch(e){}}'
+      + 'window.addEventListener("load",fit);window.addEventListener("resize",fit);'
+      + 'setTimeout(fit,50);setTimeout(fit,400);})();<\/script>';
+    if (/<\/body>/i.test(safe)) return safe.replace(/<\/body>/i, patch + '</body>');
+    return safe + patch;
+  }
+
   function gameCard(g){
     var card = el('div', 'game-card');
     var head = el('div', 'game-head');
     var t = el('b');
-    t.textContent = g.title || 'لعبة';
+    var titleFromHtml = '';
+    var mt = /<title[^>]*>([^<]{1,60})<\/title>/i.exec(String(g.html || ''));
+    if (mt) titleFromHtml = mt[1].trim();
+    t.textContent = g.title || titleFromHtml || 'لعبة';
     var full = el('button', 'game-btn');
     full.textContent = 'تكبير';
     full.onclick = function(){ openFs(g.html); };
@@ -586,7 +607,7 @@
     fr.className = 'game-frame';
     fr.setAttribute('sandbox', 'allow-scripts');
     fr.setAttribute('title', g.title || 'لعبة');
-    fr.srcdoc = g.html;
+    fr.srcdoc = wrapGame(g.html);
     card.appendChild(head);
     card.appendChild(fr);
     return card;
@@ -594,7 +615,7 @@
 
   function openFs(html){
     var f = document.getElementById('fs-frame');
-    f.srcdoc = html;
+    f.srcdoc = wrapGame(html);
     document.getElementById('fs').classList.add('open');
   }
 
@@ -760,17 +781,25 @@
     requestAnimationFrame(function(){ chat.scrollTop = chat.scrollHeight; });
   }
 
-  var typingRow = null;
+  var typingRow = null, typingTick = null, typingT0 = 0;
   function showTyping(){
     if (typingRow) return;
     typingRow = el('div','msg ai');
     var b = el('div','bubble');
     b.style.padding = '0';
-    b.innerHTML = '<div class="typing"><i></i><i></i><i></i><button class="cancel-wait" id="cancel-wait">إلغاء</button></div>';
+    b.innerHTML = '<div class="typing"><i></i><i></i><i></i><span class="wait-sec"></span><button class="cancel-wait" id="cancel-wait">إلغاء</button></div>';
     typingRow.appendChild(b);
     stream.appendChild(typingRow);
     var cb = document.getElementById('cancel-wait');
     if (cb) cb.onclick = cancelWait;
+    typingT0 = Date.now();
+    if (typingTick) clearInterval(typingTick);
+    typingTick = setInterval(function(){
+      var n = typingRow ? typingRow.querySelector('.wait-sec') : null;
+      if (!n) return;
+      var sec = Math.round((Date.now() - typingT0) / 1000);
+      n.textContent = sec >= 2 ? (sec + ' ثانية') : '';
+    }, 500);
     scrollDown();
   }
 
@@ -784,6 +813,7 @@
     persist();
   }
   function hideTyping(){
+    if (typingTick){ clearInterval(typingTick); typingTick = null; }
     if (typingRow && typingRow.parentNode) typingRow.parentNode.removeChild(typingRow);
     typingRow = null;
   }
@@ -881,25 +911,37 @@
     var myId = ++reqSeq;
     var chatId = activeId;
     if (activeTimer){ clearTimeout(activeTimer); }
-    var arm = function(extended){
+    var arm = function(stage){
       return setTimeout(function(){
         if (myId !== reqSeq) return;
-        // a hidden tab gets throttled and answers late; give it one more window before giving up
-        if (document.hidden && !extended){ activeTimer = arm(true); return; }
-        reqSeq++;
         activeTimer = null;
+        if (stage === 0){ activeTimer = arm(1); return; }
+        if (stage === 1){
+          // still waiting: say so honestly, keep the request alive so a late answer lands
+          if (!lateNote || msgs.indexOf(lateNote) === -1){
+            lateNote = note('الرد بيتأخر شوية. الرسالة وصلت وبقت عندي، مش محتاج تعيد كتابتها — هستنى وأجيبلك الرد أول ما يوصل.', true);
+            persist();
+            render();
+          }
+          activeTimer = arm(2);
+          return;
+        }
+        // final stage: stop the clock but never claim the message was not sent
         hideTyping();
         setBusy(false);
-        markLastUserFailed();
-        note('الرد اتأخر أكتر من 45 ثانية، فاعتبرت الرسالة دي مش اتبعتت.', false, text);
-        persist();
+        if (lateNote && msgs.indexOf(lateNote) > -1){
+          lateNote.text = 'الرد واخد وقت أطول من المعتاد. الرسالة وصلت ومحفوظة، ولو الرد مجاش خالص ابعتلي "كمّل" وأنا أرد عليك من غير ما تعيد كتابة حاجة.';
+          persist();
+          render();
+        }
       }, 45000);
     };
-    activeTimer = arm(false);
+    activeTimer = arm(0);
     google.script.run
       .withSuccessHandler(function(res){
         if (myId !== reqSeq) return;
         if (activeTimer){ clearTimeout(activeTimer); activeTimer = null; }
+        if (lateNote){ var li2 = msgs.indexOf(lateNote); if (li2 > -1) msgs.splice(li2, 1); lateNote = null; }
         hideTyping();
         setBusy(false);
         setStatus('ok');
@@ -1135,11 +1177,24 @@
 
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   var micBtn = document.getElementById('mic');
-  var recog = null, listening = false;
-  if (SR){
+  var recog = null, listening = false, micWatch = null;
+
+  function micIdle(){ listening = false; micBtn.classList.remove('listening'); micBtn.setAttribute('aria-label','اتكلم بدل ما تكتب'); if (micWatch){ clearTimeout(micWatch); micWatch = null; } }
+
+  function micProblem(code){
+    var msg = 'المايك مش شغال هنا. اكتب رسالتك وأنا معاك.';
+    if (code === 'not-allowed' || code === 'service-not-allowed') msg = 'المتصفح مش مسموح له يستخدم المايك. من إعدادات الموقع اسمح بالمايك وجرّب تاني، أو اكتب رسالتك.';
+    else if (code === 'audio-capture') msg = 'مفيش مايك متاح على الجهاز ده. اكتب رسالتك وأنا معاك.';
+    else if (code === 'no-speech') msg = 'مسمعتش حاجة. اتكلم أقرب شوية وجرّب تاني.';
+    else if (code === 'network') msg = 'النت قطع وأنا بسمع. جرّب تاني بعد لحظة.';
+    else if (code === 'aborted') msg = '';
+    return msg;
+  }
+
+  if (SR && micBtn){
     micBtn.hidden = false;
     micBtn.onclick = function(){
-      if (listening){ try { recog.stop(); } catch(e){} return; }
+      if (listening){ try { recog && recog.stop(); } catch(e){} micIdle(); return; }
       try {
         recog = new SR();
         recog.lang = 'ar-EG';
@@ -1147,23 +1202,38 @@
         recog.maxAlternatives = 1;
         recog.continuous = false;
         var base = input.value;
+        var got = false;
+        // show the listening state on tap, not when the browser finally starts
+        listening = true;
+        micBtn.classList.add('listening');
+        micBtn.setAttribute('aria-label','بسمعك… دوس توقف');
+        if (micWatch) clearTimeout(micWatch);
+        micWatch = setTimeout(function(){
+          if (listening){ try { recog.stop(); } catch(e){} micIdle(); if (!got) note('المايك مسمعش حاجة. اتكلم أقرب شوية وجرّب تاني.', true); }
+        }, 12000);
         recog.onstart = function(){ listening = true; micBtn.classList.add('listening'); };
+        recog.onaudiostart = function(){ listening = true; micBtn.classList.add('listening'); };
         recog.onresult = function(e){
+          got = true;
           var t = '';
           for (var i = 0; i < e.results.length; i++) t += e.results[i][0].transcript;
           input.value = (base ? base + ' ' : '') + t;
           autoGrow();
         };
         recog.onerror = function(e){
-          listening = false; micBtn.classList.remove('listening');
-          if (e && e.error === 'not-allowed') note('محتاج تسمح للمتصفح يستخدم المايك عشان أكتبلك كلامك.', true);
-          else if (e && e.error === 'no-speech') note('مسمعتش حاجة، جرّب تاني.', true);
+          var code = (e && e.error) || 'unknown';
+          micIdle();
+          var m = micProblem(code);
+          if (m) note(m, true);
         };
-        recog.onend = function(){ listening = false; micBtn.classList.remove('listening'); };
+        recog.onend = function(){
+          micIdle();
+          if (!got && !listening) { /* silent stop: say something */ }
+        };
         recog.start();
       } catch (err) {
-        listening = false; micBtn.classList.remove('listening');
-        note('المايك مش متاح هنا.', true);
+        micIdle();
+        note('المايك مش متاح هنا. اكتب رسالتك وأنا معاك.', true);
       }
     };
   }
