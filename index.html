@@ -481,6 +481,9 @@
         if (m && !m.id) m.id = 'L' + Date.now().toString(36) + (++idSeq).toString(36) + Math.floor(Math.random() * 1e6).toString(36);
       });
     });
+    chats.forEach(function(c){
+      c.msgs = (c.msgs || []).filter(function(m){ return m && !m.transient; });
+    });
     var savedActive = null;
     try { savedActive = localStorage.getItem(NS + 'active'); } catch(e){}
     activeId = (savedActive && chats.some(function(c){ return c.id === savedActive; })) ? savedActive : chats[chats.length - 1].id;
@@ -514,7 +517,8 @@
   }
 
   function persist(){
-    var out = msgs.slice(-60).map(function(m){ return m; });
+    // ملاحظات مؤقتة (زي «استنى الرد») مش بتتحفظ في المحادثة
+    var out = msgs.filter(function(m){ return m && !m.transient; }).slice(-60).map(function(m){ return m; });
     try {
       var json = JSON.stringify(out);
       if (json.length > 3500000){
@@ -636,8 +640,8 @@
     var patch = '<style>html,body{margin:0;padding:0;min-height:100%;background:#0b0d12;color:#fff;overflow:hidden}'
       + 'canvas{display:block;max-width:100%}</style>'
       + '<script>(function(){function fit(){try{var c=document.querySelector("canvas");if(!c)return;'
-      + 'var w=Math.max(window.innerWidth||320,320),h=Math.max(window.innerHeight||240,240);'
-      + 'if(!c.width||c.width<50){c.width=w;c.height=h;}'
+      + 'var w=Math.max(document.documentElement.clientWidth||window.innerWidth||320,300),h=Math.max(document.documentElement.clientHeight||window.innerHeight||240,240);'
+      + 'if(!c.width||c.width<100){c.width=w;c.height=h;}'
       + 'if(!c.style.width){c.style.width="100%";}if(!c.style.height){c.style.height="100%";}'
       + 'if(typeof window.onresize==="function"){window.onresize();}}catch(e){}}'
       + 'window.addEventListener("load",fit);window.addEventListener("resize",fit);'
